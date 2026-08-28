@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#
+# Pre-commit hook. Must stay FAST - anything slower than a few seconds gets
+# bypassed with --no-verify and stops protecting anything.
+#
+# Slow checks (the full browser suite) belong in CI, not here.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+
+set -euo pipefail
+
+RED=$'\033[0;31m'; GREEN=$'\033[0;32m'; YELLOW=$'\033[0;33m'; NC=$'\033[0m'
+fail() { echo "${RED}✗ $1${NC}" >&2; exit 1; }
+ok()   { echo "${GREEN}✓ $1${NC}"; }
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+# 1 ── never commit the local .env
+if echo "$staged" | grep -qE '(^|/)\.env$'; then
+    fail ".env is staged. It holds real credentials and must never be committed.
+      Run: git restore --staged .env"
+fi
+ok "no .env staged"
+
+# 2 ── no hardcoded secrets in code or specs
+#      serenity.conf and .env.example are the documented exceptions:
+#      they hold public demo values on purpose.
+secrets=$(echo "$staged" \
+    | grep -E '\.(java|feature|xml|yml|yaml)$' \
+    | grep -vE '(serenity\.conf|\.env\.example)$' \
+    || true)
+
+if [ -n "$secrets" ]; then
+    hits=$(grep -HniE '(password|passwd|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*"[^"]{3,}"' $secrets || true)
+    if [ -n "$hits" ]; then
+        echo "${RED}✗ possible hardcoded secret:${NC}" >&2
+        echo "$hits" | sed 's/^/      /' >&2
+        fail "move it to an environment variable (see .env.example)"
+    fi
+fi
+ok "no hardcoded secrets"
+
+# 3 ── it has to compile (~2s)
+if echo "$staged" | grep -qE '\.(java|xml)$'; then
+    if ! mvn -B -q test-compile >/tmp/precommit-build.log 2>&1; then
+        echo "${YELLOW}--- last 15 lines ---${NC}" >&2
+        tail -15 /tmp/precommit-build.log >&2
+        fail "compilation failed"
+    fi
+    ok "compiles"
+fi
+
+echo "${GREEN}pre-commit passed${NC}"
