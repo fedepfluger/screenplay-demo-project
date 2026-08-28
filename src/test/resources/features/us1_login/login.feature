@@ -1,7 +1,7 @@
 @Epic:1-AccessManagement @US:1_Login
 Feature: US1_Login
 
-  @TC:1
+  @TC:1 @smoke
   Scenario: US1_Login - Successful login
     Given the user has the ability to log in as "standard"
     And the user is on the login page

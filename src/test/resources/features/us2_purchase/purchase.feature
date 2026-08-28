@@ -1,7 +1,7 @@
 @Epic:2-Shopping @US:2_Purchase
 Feature: US2_Purchase
 
-  @TC:10
+  @TC:10 @smoke
   Scenario: US2_Purchase - Buy an item and validate its price through checkout
     Given a "standard" user is logged in to the site
     Then the user reaches the products page titled "Products"
