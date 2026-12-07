@@ -83,6 +83,17 @@ default.
 | | `checkout.customer.last.name` | `CHECKOUT_LAST_NAME` |
 | | `checkout.customer.postal.code` | `CHECKOUT_POSTAL_CODE` |
 
+Features navigate by **page key**, not by URL. The step is parameterised:
+
+```gherkin
+Given the user is on the "login" page
+When the user returns to the "login" page
+```
+
+`"login"` is the `pages.<key>` path above, resolved by `NavigateTo.thePage(key)`
+through `ConfiguredValue`. Adding a page means adding a `pages.<key>` entry in
+`serenity.conf` (and optionally a `PAGE_URL_<KEY>` override) - no new step.
+
 Copy `.env.example` to `.env` and fill it in, or export the variables directly.
 `.env` is git-ignored and must never be committed.
 
