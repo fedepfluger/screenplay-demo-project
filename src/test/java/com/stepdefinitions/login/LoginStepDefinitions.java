@@ -20,14 +20,14 @@ public class LoginStepDefinitions {
         OnStage.theActorCalled("the user").can(Authenticate.asA(userProfile));
     }
 
-    @Given("the user is on the login page")
-    public void theUserIsOnTheLoginPage() {
-        OnStage.theActorInTheSpotlight().attemptsTo(NavigateTo.thePage("login"));
+    @Given("the user is on the {string} page")
+    public void theUserIsOnTheLoginPage(String page) {
+        OnStage.theActorInTheSpotlight().attemptsTo(NavigateTo.thePage(page));
     }
 
-    @When("the user returns to the login page")
-    public void theUserReturnsToTheLoginPage() {
-        OnStage.theActorInTheSpotlight().attemptsTo(NavigateTo.thePage("login"));
+    @When("the user returns to the {string} page")
+    public void theUserReturnsToTheLoginPage(String page) {
+        OnStage.theActorInTheSpotlight().attemptsTo(NavigateTo.thePage(page));
     }
 
     @When("the user logs in with their credentials")
