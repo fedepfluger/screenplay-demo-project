@@ -112,21 +112,61 @@ deliberately defines **no** passwords, so they must come from the environment.
 ## Project structure
 
 ```
-src/test/java/com/federico/screenplay/
-├── abilities/      Authenticate            what the actor CAN do (carries credentials)
+src/test/java/com/
 ├── config/         ConfiguredValue         env-var / serenity.conf resolution
 │                   CheckoutCustomer        checkout data, kept out of the feature files
-├── ui/             *Page                   Targets (selectors) only
-├── tasks/          LogIn, AddProductToCart what the actor DOES
-├── questions/      TheCart, TheOrder, ...  what the actor ASKS
-├── interactions/   JsClick, JsEnter        documented workarounds, see below
 ├── stepdefinitions/                        glue: Gherkin <-> Screenplay
-└── runners/        CucumberTestSuite
+│   ├── global/         SetupStepDefinitions (@Before stage)
+│   │                   CommonStepDefinitions (steps shared by >1 feature)
+│   ├── login/          LoginStepDefinitions
+│   ├── purchase/       PurchaseStepDefinitions
+│   └── data_tables/    DataTableStepDefinitions
+├── runners/        CucumberTestSuite
+└── screenplay/     the Screenplay pattern only
+    └── core/
+        ├── abilities/      Authenticate            what the actor CAN do (carries credentials)
+        ├── elements/       Element + type enums    Targets, resolved from a string (see below)
+        ├── tasks/          LogIn, AddProductToCart what the actor DOES
+        ├── questions/      TheCart, TheOrder, ...  what the actor ASKS
+        └── actions/        JsClick, JsEnter,       documented workarounds, see below
+                            MoveOver
 
 src/test/resources/
 ├── features/us1_login/ us2_purchase/ us3_data_tables/
 └── serenity.conf
 ```
+
+## Elements: Targets resolved from a string
+
+Tasks, questions and actions do not reference page objects. They ask for an
+element by a human-readable string and `elements/Element` returns the Serenity
+`Target`. The string can live wherever is convenient: in a feature file, in a
+step definition, or inside the task/question itself.
+
+```java
+new Element().getElement("login button");   // -> Target.the("login button").located(By.id("login-button"))
+```
+
+`Element.getElement(String)` routes by how many sets of single quotes the
+description carries:
+
+- **no quotes** - a static element. The **last word is the type** (the catalogue
+  enum: `button`, `label`, `title`, `field`, `link`, `badge`, `item`, `header`,
+  `row`, `cell`) and the rest, trimmed, is the **key** looked up in that enum.
+  `"login button"` -> `Button.getElement("login")`.
+- **one set** - a dynamic element with one runtime value, handled by
+  `ElementConstructor` (its own enums with a `%s` placeholder). The quoted text
+  is injected. `"add to cart 'sauce-labs-backpack' button"`.
+- **two sets** - a dynamic element with two runtime values, handled by
+  `ElementConstructor2` (`%s` and `%S` placeholders, injected literally so `%S`
+  does not upper-case its value).
+
+Each catalogue enum lists the elements it knows as `(key, SelectorType,
+content)` and exposes a **package-private** `getElement(...)`, so it is only ever
+called through `Element`. Multiple spaces in a description (e.g. text split
+around the quotes) are collapsed to one before parsing. To add an element, add a
+constant to the matching enum - or a new type enum plus a case in
+`Element.dispatch`.
 
 ## Notes for maintainers
 
@@ -155,7 +195,7 @@ with plain Selenium, outside Serenity:
   `document.activeElement` stays `BODY`, so `sendKeys` writes nothing and the
   form submits empty with no validation error.
 
-Hence `interactions/JsClick` and `interactions/JsEnter`. The login page is
+Hence `actions/JsClick` and `actions/JsEnter`. The login page is
 unaffected and uses the standard actions. **Prefer the standard `Click` and
 `Enter` everywhere**; these two exist for a specific, reproducible failure. If a
 future Chrome or Selenium fixes this, delete them.
