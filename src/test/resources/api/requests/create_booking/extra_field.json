@@ -1,0 +1,11 @@
+{
+  "firstname": "Xena",
+  "lastname": "Extra",
+  "totalprice": 99,
+  "depositpaid": true,
+  "bookingdates": {
+    "checkin": "2024-06-01",
+    "checkout": "2024-06-07"
+  },
+  "unknownField": "ignored by the API"
+}

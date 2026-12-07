@@ -5,18 +5,26 @@ this file is the short, operational version.
 
 ## What this is
 
-UI test automation with **Serenity BDD + Cucumber + the Screenplay pattern**,
-targeting `saucedemo.com` and `datatables.net`. 7 scenarios across 3 user
-stories (US1_Login, US2_Purchase, US3_DataTables).
+Test automation with **Serenity BDD + Cucumber + the Screenplay pattern**.
+
+- **UI**: `saucedemo.com` and `datatables.net` - 7 scenarios across US1_Login,
+  US2_Purchase, US3_DataTables.
+- **API**: `restful-booker.herokuapp.com` via `serenity-screenplay-rest` -
+  US4_BookingApi, one feature per endpoint, 50 test cases. See "API testing" below.
 
 ## Commands
 
 ```bash
-mvn clean verify                                   # run everything (7 scenarios)
-mvn clean verify -Dcucumber.filter.tags="@TC:10"   # a single tagged scenario
-mvn clean verify -Denvironment=staging             # a different environment
-open target/site/serenity/index.html               # the report
+mvn clean verify                                              # everything (UI + API)
+mvn clean verify -Dcucumber.filter.tags="@US:4_BookingApi"   # only the API suite
+mvn clean verify -Dcucumber.filter.tags="not @Epic:4-API"    # only the UI suite
+mvn clean verify -Dcucumber.filter.tags="@TC:10"             # a single tagged scenario
+mvn clean verify -Denvironment=staging                       # a different environment
+open target/site/serenity/index.html                         # the report
 ```
+
+The API suite hits the public restful-booker demo, so it needs network access
+and is prone to upstream flakiness.
 
 - **`mvn test-compile`** is enough for a quick compile check without a browser.
 - Surefire always prints `Tests run: 0` with the Cucumber engine. The real
@@ -37,14 +45,16 @@ open target/site/serenity/index.html               # the report
 ```
 src/test/java/com/
 ├── config/            ConfiguredValue, CheckoutCustomer   (env/conf resolution, test data)
-├── stepdefinitions/   global/ (reusable) + login/ purchase/ data_tables/ (per feature)
+├── stepdefinitions/   global/ (reusable, incl. ApiStepDefinitions) + login/ purchase/
+│                      data_tables/ booking_api/ (per feature)
 ├── runners/           CucumberTestSuite
 └── screenplay/core/
     ├── abilities/     Authenticate            (carries credentials by profile)
     ├── elements/      Element + type enums    (Targets resolved from a string — see below)
-    ├── tasks/         what the actor DOES
-    ├── questions/     what the actor ASKS
-    └── actions/       JsClick, JsEnter, MoveOver
+    ├── tasks/         what the actor DOES     (UI + REST: CreateABooking, Ping, …)
+    ├── questions/     what the actor ASKS     (TheResponse for REST)
+    ├── actions/       JsClick, JsEnter, MoveOver
+    └── api/           BookingApi, Json, JsonResource, BodyOverrides, Authorization
 ```
 
 ### The Element pattern (most important, non-obvious)
@@ -71,6 +81,32 @@ description has:
 To add an element: add a constant `(key, SelectorType, content)` to the matching
 enum, or a new type enum **plus a case in `Element.dispatch`**. Enum
 `getElement(...)` methods are package-private — only `Element` calls them.
+
+### API testing (restful-booker)
+
+One feature per endpoint under `features/us4_api/`. Request/response strategy:
+
+- **Few fields** (`/auth`, filters, PATCH) → a Gherkin table in the scenario.
+- **Many/nested fields** (`/booking`) → a JSON file in
+  `api/requests/<endpoint>/<variant>.json`, loaded by `JsonResource`.
+- **`BodyOverrides`** transforms one base file for many scenarios, with `*` as a
+  wildcard ("leave alone") so a Scenario Outline changes one thing at a time:
+  `overriding:` (set value), `removing:` (drop field), `adding:` (set by
+  dot-path; also builds GET query strings).
+- **Response = contract, not content.** Validate against
+  `api/schemas/<endpoint>/response.schema.json` (JSON Schema draft-04,
+  `required` = mandatory, nested objects in a `$ref`'d sub-schema) via
+  `the response satisfies the "<endpoint>" contract`. **Error** responses are
+  plain text, so those assert `the response body contains "..."`.
+- **Auth**: `Authorization` applies a scheme passed as a step parameter —
+  `token` (cookie from `/auth`, remembered on the actor), `basic`, `none`,
+  `invalid token`. Credentials are **never** inline: `valid`/`basic` resolve
+  `api.auth.*` from config/env, same rule as the UI suite.
+- restful-booker's dataset **rotates** — stateful scenarios create their own
+  booking first (`Given a booking exists`, remembers `bookingid` on the actor).
+- **Ground every assertion in real API behaviour** (probe with curl first). It
+  is inconsistent: missing mandatory is 500 on POST but 400 on PUT; invalid type
+  is coerced (200); bad Content-Type is 500; delete returns 201.
 
 ## Gotchas that cost real debugging time
 
