@@ -1,0 +1,10 @@
+{
+  "firstname": "Olivia",
+  "lastname": "Stone",
+  "totalprice": 200,
+  "depositpaid": false,
+  "bookingdates": {
+    "checkin": "2024-06-01",
+    "checkout": "2024-06-07"
+  }
+}

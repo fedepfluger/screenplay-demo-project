@@ -15,6 +15,15 @@ repointed while keeping their intent, structure and traceability tags:
 `TC:4` (locked out account) is new: saucedemo exposes a locked user, which the
 original site had no equivalent for.
 
+A fourth user story adds **API** coverage, built fresh rather than ported:
+
+| User story | TCs | Service under test |
+|---|---|---|
+| US4_BookingApi | TC:40-44, TC:50-59, TC:60-62, TC:63-65, TC:70-77 | restful-booker.herokuapp.com |
+
+See [API testing](#api-testing-restful-booker) below. The UI suite is 7
+scenarios; the API suite adds 18 (50 test cases once Scenario Outlines expand).
+
 ## Stack
 
 | Component | Version |
@@ -37,7 +46,10 @@ mvn clean verify
 open target/site/serenity/index.html
 ```
 
-Expected: **7 test cases, all passing.**
+Expected: **the UI suite (7 scenarios) plus the API suite (50 test cases), all
+passing.** The API suite hits the public restful-booker demo, so it needs
+network access; run only the UI suite with `-Dcucumber.filter.tags="not @Epic:4-API"`
+or only the API suite with `-Dcucumber.filter.tags="@US:4_BookingApi"`.
 
 ### Running a subset
 
@@ -82,6 +94,9 @@ default.
 | Checkout details | `checkout.customer.first.name` | `CHECKOUT_FIRST_NAME` |
 | | `checkout.customer.last.name` | `CHECKOUT_LAST_NAME` |
 | | `checkout.customer.postal.code` | `CHECKOUT_POSTAL_CODE` |
+| API base URL | `api.base.url` | `API_BASE_URL` |
+| API credentials | `api.auth.username` | `API_AUTH_USERNAME` |
+| | `api.auth.password` | `API_AUTH_PASSWORD` |
 
 Features navigate by **page key**, not by URL. The step is parameterised:
 
@@ -129,21 +144,29 @@ src/test/java/com/
 ├── stepdefinitions/                        glue: Gherkin <-> Screenplay
 │   ├── global/         SetupStepDefinitions (@Before stage)
 │   │                   CommonStepDefinitions (steps shared by >1 feature)
+│   │                   ApiStepDefinitions   (REST: ability + status/body/contract)
 │   ├── login/          LoginStepDefinitions
 │   ├── purchase/       PurchaseStepDefinitions
-│   └── data_tables/    DataTableStepDefinitions
+│   ├── data_tables/    DataTableStepDefinitions
+│   └── booking_api/    Auth, CreateBooking, GetBookings, GetBooking,
+│                       UpdateBooking, PartialUpdateBooking, DeleteBooking,
+│                       Ping, BookingContext (one class per endpoint)
 ├── runners/        CucumberTestSuite
 └── screenplay/     the Screenplay pattern only
     └── core/
         ├── abilities/      Authenticate            what the actor CAN do (carries credentials)
         ├── elements/       Element + type enums    Targets, resolved from a string (see below)
-        ├── tasks/          LogIn, AddProductToCart what the actor DOES
-        ├── questions/      TheCart, TheOrder, ...  what the actor ASKS
-        └── actions/        JsClick, JsEnter,       documented workarounds, see below
-                            MoveOver
+        ├── tasks/          LogIn, AddProductToCart what the actor DOES (UI + REST tasks)
+        ├── questions/      TheCart, TheResponse    what the actor ASKS
+        ├── actions/        JsClick, JsEnter,       documented workarounds, see below
+        │                   MoveOver
+        └── api/            BookingApi (paths), Json, JsonResource, BodyOverrides,
+                            Authorization             REST helpers (see API testing)
 
 src/test/resources/
-├── features/us1_login/ us2_purchase/ us3_data_tables/
+├── features/us1_login/ us2_purchase/ us3_data_tables/ us4_api/
+├── api/requests/<endpoint>/   request bodies (JSON) for the many-field endpoints
+├── api/schemas/<endpoint>/    response contracts (JSON Schema)
 └── serenity.conf
 ```
 
@@ -178,6 +201,84 @@ called through `Element`. Multiple spaces in a description (e.g. text split
 around the quotes) are collapsed to one before parsing. To add an element, add a
 constant to the matching enum - or a new type enum plus a case in
 `Element.dispatch`.
+
+## API testing (restful-booker)
+
+US4 exercises the [restful-booker](https://restful-booker.herokuapp.com) REST
+API with `serenity-screenplay-rest`. One feature file per endpoint, under
+`features/us4_api/`:
+
+| Feature | Endpoint | Covers |
+|---|---|---|
+| `auth.feature` | POST /auth | valid token, wrong/empty/null/missing credentials |
+| `create_booking.feature` | POST /booking | all fields, optional omitted, empty/null/invalid values, extra fields, missing mandatory, wrong Content-Type, add-by-path |
+| `get_bookings.feature` | GET /booking | list all, filtered, unknown filter |
+| `get_booking.feature` | GET /booking/{id} | JSON, XML, not found |
+| `update_booking.feature` | PUT /booking/{id} | token/basic auth, no/invalid auth, missing mandatory |
+| `partial_update_booking.feature` | PATCH /booking/{id} | token auth, no/invalid auth |
+| `delete_booking.feature` | DELETE /booking/{id} | token auth, no/invalid auth |
+| `ping.feature` | GET /ping | health check |
+
+The assertions are grounded in the API's **real** behaviour, probed first (e.g.
+a missing mandatory field is 500 on POST but 400 on PUT; a bad Content-Type is
+500; delete succeeds with 201). restful-booker's dataset rotates, so stateful
+scenarios create the booking they act on via the `a booking exists` step.
+
+### Low-code request bodies
+
+The guiding rule is **few fields in a table, many fields in a file**:
+
+- **Few fields** (`/auth`, query filters, a PATCH) are built from a Gherkin
+  table in the scenario itself.
+- **Many fields or a nested object** (`/booking`) come from a JSON file in
+  `api/requests/<endpoint>/<variant>.json`, loaded by `JsonResource` using the
+  endpoint name - so the feature stays readable.
+
+To keep the number of files down, `BodyOverrides` transforms one base file for
+many scenarios. Every operation uses `*` as a **wildcard** meaning "leave this
+alone", which is what lets a single Scenario Outline change one thing at a time:
+
+| Step | Operation | Example cell values |
+|---|---|---|
+| `... overriding:` | set a field's value | `*` keep, `empty`, `null`, a literal |
+| `... removing:` | drop a field | `*` keep, anything else removes it |
+| `... adding:` | set a field by dot-path | `*` skip, `bookingdates.checkin` creates the object |
+
+The `adding:` step takes a **path**, so it also builds GET query strings: the
+list step reuses the same table-plus-wildcard style (`lists bookings filtered by:`).
+
+### Response validation: contract, not content
+
+Responses are checked against a **JSON Schema contract**, not compared field by
+field. The schema at `api/schemas/<endpoint>/response.schema.json` states which
+fields are `required` (mandatory) and which are optional; a nested object large
+enough to be noise inline lives in its own `$ref`'d sub-schema
+(`booking.schema.json`). The step is `the response satisfies the "<endpoint>"
+contract`.
+
+**Error responses are validated too** - but by content, because restful-booker
+returns plain text there: `the response body contains "Internal Server Error"`
+(500), `"Bad Request"` (400), `"Not Found"` (404), `"Forbidden"` (403),
+`"Bad credentials"` (auth).
+
+### Credentials and authorization
+
+No credential is ever written in a feature file or hardcoded, exactly as in the
+UI suite. In the `/auth` table, `valid` resolves `api.auth.<field>` at runtime.
+For the write endpoints, the authorization scheme is a step parameter handled by
+`Authorization`:
+
+| Mode | Meaning |
+|---|---|
+| `token` | the token cookie the client obtained from `/auth` |
+| `basic` | HTTP Basic, credentials resolved from config (never inline) |
+| `none` | no credentials - expect 403 |
+| `invalid token` | a bogus token - expect 403 |
+
+The defaults in `serenity.conf` (`api.base.url`, `api.auth.*`) are
+restful-booker's **public** practice credentials, so the suite runs out of the
+box; override them with `API_BASE_URL` / `API_AUTH_USERNAME` /
+`API_AUTH_PASSWORD`.
 
 ## Notes for maintainers
 
@@ -269,5 +370,5 @@ them without re-scanning:
 ## Next steps
 
 - Parallel execution (the stage setup is already safe for it)
-- API tests with `serenity-screenplay-rest`
 - CI pipeline with credentials injected as secrets
+- A stable fixture for the API suite (restful-booker's public demo is flaky)
